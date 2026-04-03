@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Orbital Insight | SSA Dashboard — NSH 2026</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<!-- ── Top Bar ─────────────────────────────────────────────── -->
+<header class="topbar">
+  <div class="tb-left">
+    <span class="logo">◈ ORBITAL INSIGHT</span>
+    <span class="subtitle">National Space Hackathon 2026</span>
+  </div>
+  <div class="tb-center">
+    <span id="mission-clock" class="clock">CONNECTING...</span>
+  </div>
+  <div class="tb-right">
+    <div class="top-stat"><span class="ts-label">SATS</span><span id="hd-sats" class="ts-val">—</span></div>
+    <div class="top-stat"><span class="ts-label">DEBRIS</span><span id="hd-deb" class="ts-val">—</span></div>
+    <div class="top-stat"><span class="ts-label">AVOIDED</span><span id="hd-avoided" class="ts-val green">—</span></div>
+    <div class="top-stat"><span class="ts-label">TOTAL ΔV</span><span id="hd-dv" class="ts-val amber">—</span></div>
+  </div>
+</header>
+
+<div class="app-body">
+
+  <!-- ── Left Sidebar ─────────────────────────────────────── -->
+  <aside class="left-col">
+    <div class="panel-hdr">Fleet Status</div>
+    <div id="fleet-list"><div class="loading">Connecting…</div></div>
+    <div class="add-btns">
+      <button class="add-sat" onclick="openModal('SATELLITE')">+ Add Satellite</button>
+      <button class="add-deb" onclick="openModal('DEBRIS')">+ Add Debris</button>
+    </div>
+
+    <div class="panel-hdr" style="margin-top:6px">Ground Stations</div>
+    <div id="gs-list"><div class="loading">Loading…</div></div>
+  </aside>
+
+  <!-- ── Center Column ─────────────────────────────────────── -->
+  <div class="center-col">
+
+    <!-- 3D Globe -->
+    <div class="globe-wrap" id="globe-wrap">
+      <canvas id="globe-canvas"></canvas>
+      <div class="legend">
+        <div class="leg-item"><span class="dot blue"></span>Satellite</div>
+        <div class="leg-item"><span class="dot yellow"></span>Selected</div>
+        <div class="leg-item"><span class="dot red"></span>Debris</div>
+        <div class="leg-item"><span class="dot green"></span>Ground station</div>
+      </div>
+      <div id="drag-hint" class="drag-hint" style="display:none"></div>
+      <div class="globe-tip">Drag to rotate · Scroll to zoom · Click satellite · Drag satellite to reposition</div>
+    </div>
+
+    <!-- Bottom panels row -->
+    <div class="bottom-row">
+
+      <!-- 2D Ground Track -->
+      <div class="bot-panel" style="flex:1.4">
+        <div class="panel-hdr sm">Ground Track — Mercator</div>
+        <canvas id="groundtrack-canvas"></canvas>
+      </div>
+
+      <!-- Bullseye -->
+      <div class="bot-panel" style="flex:0.9">
+        <div class="panel-hdr sm">Conjunction Bullseye</div>
+        <canvas id="bullseye-canvas"></canvas>
+      </div>
+
+      <!-- Maneuver Gantt -->
+      <div class="bot-panel" style="flex:1.2">
+        <div class="panel-hdr sm">Maneuver Timeline</div>
+        <div id="gantt-wrap"></div>
+        <div class="gantt-legend">
+          <span class="gl-item exec">Burn</span>
+          <span class="gl-item cool">Cooldown 600 s</span>
+          <span class="gl-item sched">Scheduled</span>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ── Right Sidebar ─────────────────────────────────────── -->
+  <aside class="right-col">
+
+    <!-- Telemetry -->
+    <div class="panel-hdr">Telemetry</div>
+    <div class="telem-grid" id="telem-panel">
+      <div class="tl">Object</div>  <div class="tv" id="t-id">—</div>
+      <div class="tl">Status</div>  <div class="tv"><span id="t-status" class="badge nom">—</span></div>
+      <div class="tl">Lat</div>     <div class="tv"><span id="t-lat">—</span> °</div>
+      <div class="tl">Lon</div>     <div class="tv"><span id="t-lon">—</span> °</div>
+      <div class="tl">Alt</div>     <div class="tv"><span id="t-alt">—</span> km</div>
+      <div class="tl">Pos X</div>   <div class="tv"><span id="t-px">—</span> km</div>
+      <div class="tl">Pos Y</div>   <div class="tv"><span id="t-py">—</span> km</div>
+      <div class="tl">Pos Z</div>   <div class="tv"><span id="t-pz">—</span> km</div>
+      <div class="tl">Speed</div>   <div class="tv"><span id="t-spd">—</span> km/s</div>
+      <div class="tl">Fuel</div>    <div class="tv"><span id="t-fuel">—</span> kg</div>
+      <div class="tl">Uptime</div>  <div class="tv"><span id="t-up">—</span> %</div>
+    </div>
+
+    <!-- Thruster buttons (visible when a satellite is selected) -->
+    <div id="maneuver-panel" class="maneuver-panel" style="display:none">
+      <button class="btn-pro"   onclick="fireThrusters('prograde')">▶ Prograde</button>
+      <button class="btn-retro" onclick="fireThrusters('retrograde')">◀ Retrograde</button>
+      <p class="drag-tip">Or drag satellite on globe to reposition</p>
+    </div>
+
+    <!-- Fuel gauges -->
+    <div class="panel-hdr">Propellant Budget</div>
+    <div id="fuel-panel"></div>
+
+    <!-- Alert log -->
+    <div class="panel-hdr">Conjunction Log</div>
+    <div id="alert-log">
+      <div class="alert-entry info">[--:--:--] System standby…</div>
+    </div>
+
+  </aside>
+</div>
+
+<!-- ── Add Object Modal ──────────────────────────────────────── -->
+<div id="modal-overlay" class="modal-overlay" style="display:none" onclick="closeModal(event)">
+  <div class="modal-box" onclick="event.stopPropagation()">
+    <div class="modal-title" id="modal-title">Add Satellite</div>
+    <div class="modal-body">
+      <label>ID <input id="m-id" type="text" placeholder="SAT_05" maxlength="12"></label>
+      <label>Altitude (km) <input id="m-alt" type="number" value="650" min="200" max="2000" step="10"></label>
+      <label>Inclination (°) <input id="m-inc" type="number" value="51.6" min="0" max="98" step="0.1"></label>
+      <label>RAAN (°) <input id="m-raan" type="number" value="0" min="0" max="360" step="1"></label>
+    </div>
+    <div class="modal-footer">
+      <button class="btn-cancel" onclick="closeModal()">Cancel</button>
+      <button class="btn-confirm" id="modal-confirm-btn" onclick="submitModal()">Launch</button>
+    </div>
+  </div>
+</div>
+
+<!-- Three.js -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="/static/script.js"></script>
+</body>
+</html>

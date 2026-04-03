@@ -1,0 +1,278 @@
+================================================================
+  ORBITAL INSIGHT  —  Space Situational Awareness System
+  National Space Hackathon 2026  |  IIT Delhi
+  Run Instructions  (Arch Linux)
+================================================================
+
+PROJECT FILE STRUCTURE
+-----------------------
+  orbital-insight/
+  ├── main.py               ← FastAPI backend (THIS is what you run)
+  ├── database.py           ← Satellite data, debris, burn queue
+  ├── physics.py            ← RK4, J2, Tsiolkovsky, RTN frame
+  ├── navigation.py         ← KD-Tree collision detection, LOS
+  ├── requirements.txt      ← Python packages
+  ├── ground_stations.csv   ← Ground station network (6 stations)
+  ├── run.txt               ← This file
+  └── static/
+      ├── index.html        ← Dashboard (served by FastAPI at /)
+      ├── style.css         ← Styles
+      └── script.js         ← Three.js 3D globe + 2D panels
+
+
+================================================================
+  STEP 1 — INSTALL PYTHON DEPENDENCIES
+================================================================
+
+Open a terminal IN THE PROJECT FOLDER and run:
+
+  pip install fastapi "uvicorn[standard]" numpy scipy pandas pydantic aiofiles --break-system-packages
+
+Why --break-system-packages?
+  Arch Linux marks its system Python as "externally managed" by
+  default. This flag tells pip it's OK to install packages into it.
+  It's safe for a project like this.
+
+If you want a clean isolated environment instead (safer):
+
+  python -m venv venv              # creates a folder called venv/
+  source venv/bin/activate         # activates it (do this every session)
+  pip install -r requirements.txt  # install from requirements file
+
+Every time you open a new terminal you must run:
+  source venv/bin/activate
+before running the server.
+
+
+================================================================
+  STEP 2 — START THE SERVER
+================================================================
+
+Make sure you are in the project root (where main.py is), then:
+
+  python main.py
+
+You will see:
+
+  ◈ ORBITAL INSIGHT  —  Mission Control API
+  Dashboard  →  http://localhost:8000
+  API Docs   →  http://localhost:8000/docs
+
+  INFO:     Uvicorn running on http://0.0.0.0:8000
+
+KEEP THIS TERMINAL OPEN. The server must stay running.
+
+
+================================================================
+  STEP 3 — OPEN THE DASHBOARD
+================================================================
+
+Open your web browser (Firefox or Chromium) and go to:
+
+  http://localhost:8000
+
+You will see the full mission control dashboard with:
+  - 3D Earth globe (rotate by dragging, zoom by scrolling)
+  - Satellites as blue dots orbiting Earth
+  - Debris as red dots
+  - Live collision alerts
+  - Mercator ground track map
+  - Conjunction bullseye chart
+  - Fuel gauges for all satellites
+  - Maneuver timeline (Gantt)
+
+The dashboard connects to the backend automatically and starts
+the physics simulation (60 sim-seconds per real second).
+
+Needs internet connection to load Three.js from CDN on first load.
+
+
+================================================================
+  HOW TO USE THE DASHBOARD
+================================================================
+
+3D Globe Controls
+  Mouse drag on empty space    → Rotate view
+  Scroll wheel                 → Zoom in/out
+  Click a satellite dot        → Select it (turns yellow)
+  Drag a selected satellite    → Reposition it on its orbit
+                                  Ghost turns green (safe) /
+                                  orange (debris nearby) /
+                                  red (collision risk)
+                                  Release mouse to confirm
+
+Fleet Status panel (left)
+  Click any satellite row      → Select and show telemetry
+  + Add Satellite button       → Opens form to launch a new sat
+  + Add Debris button          → Opens form to spawn debris
+
+Thruster buttons (right panel, appears after selecting a sat)
+  PROGRADE                     → Small velocity boost (raises orbit)
+  RETROGRADE                   → Small velocity reduction (lowers)
+
+Ground Track 2D map (bottom left)
+  Shows real lat/lon trajectory over Earth surface
+  Blue trail = last 3 hours of flight path
+  Dashed line = predicted next 15 minutes
+  Dark band = night side (terminator line)
+
+Conjunction Bullseye (bottom center)
+  Centre = selected satellite
+  Dots = nearby debris
+    Red   = CRITICAL (< 100 m)
+    Orange = WARNING (< 5 km)
+    Green = SAFE
+
+Maneuver Timeline (bottom right)
+  Shows scheduled/executed burns per satellite
+  Dashed orange = 600-second cooldown period
+
+Fuel Gauges (right panel)
+  SAT_04 starts nearly empty — watch its purple EOL status
+  and automatic deorbit sequence
+
+Add Satellite/Debris modal
+  Fill in ID, altitude (km), inclination (degrees), RAAN (degrees)
+  Click Launch / Spawn — object appears on globe immediately
+
+
+================================================================
+  API ENDPOINTS (for grader / manual testing)
+================================================================
+
+Interactive docs:  http://localhost:8000/docs
+
+=== GRADER-REQUIRED ENDPOINTS (Section 4 of PS) ===
+
+POST /api/telemetry
+  Body: {"timestamp":"...","objects":[{"id":"DEB-99","type":"DEBRIS",
+         "r":{"x":4500,"y":-2100,"z":4800},"v":{"x":-1.25,"y":6.84,"z":3.12}}]}
+  Response: {"status":"ACK","processed_count":1,"active_cdm_warnings":0}
+
+POST /api/maneuver/schedule
+  Body: {"satelliteId":"SAT_01","maneuver_sequence":[
+         {"burn_id":"BURN_1","burnTime":"2026-04-02T19:00:00Z",
+          "deltaV_vector":{"x":0.002,"y":0.015,"z":-0.001}}]}
+  Response: {"status":"SCHEDULED","validation":{...}}
+
+POST /api/simulate/step
+  Body: {"step_seconds":3600}
+  Response: {"status":"STEP_COMPLETE","new_timestamp":"...","collisions_detected":0,"maneuvers_executed":0}
+
+GET /api/visualization/snapshot
+  Response: {"timestamp":"...","satellites":[...],"debris_cloud":[[id,lat,lon,alt],...]}
+
+=== UTILITY ENDPOINTS ===
+
+POST /api/objects/add          → Add satellite or debris at runtime
+DELETE /api/objects/{id}       → Remove an object
+POST /simulate/maneuver        → Immediate thruster burn (UI buttons)
+POST /simulate/preview         → What-if collision check (no state change)
+POST /simulate/reposition      → Drag-and-drop reposition
+GET  /satellites               → Full satellite state dump
+GET  /debris                   → Full debris state dump
+GET  /ground-stations          → Ground station list
+GET  /health                   → Backend status check
+
+=== CURL EXAMPLES ===
+
+# Advance simulation 1 hour:
+curl -X POST http://localhost:8000/api/simulate/step \
+     -H "Content-Type: application/json" \
+     -d '{"step_seconds": 3600}'
+
+# Add a new satellite at 500 km altitude, 28.5° inclination:
+curl -X POST http://localhost:8000/api/objects/add \
+     -H "Content-Type: application/json" \
+     -d '{"type":"SATELLITE","id":"SAT_05","altitude_km":500,"inclination_deg":28.5}'
+
+# Get snapshot:
+curl http://localhost:8000/api/visualization/snapshot
+
+
+================================================================
+  PHYSICS IMPLEMENTATION SUMMARY (for Technical Report)
+================================================================
+
+Orbital Propagator
+  Method: 4th-order Runge-Kutta (RK4)
+  Force model: Keplerian gravity + J2 oblateness perturbation
+  Constants: μ = 398600.4418 km³/s², RE = 6378.137 km, J2 = 1.08263×10⁻³
+
+Collision Detection
+  Algorithm: KD-Tree spatial indexing (scipy.spatial.KDTree)
+  Complexity: O(N log N) — scales to 10,000+ debris objects
+  Critical threshold: Dcrit = 100 metres (0.1 km)
+
+Propellant Model
+  Equation: Δm = m_current · (1 − e^(−|ΔV|/(Isp·g0)))
+  Isp = 300 s,  g0 = 9.80665 m/s²
+  Dry mass: 500 kg,  Initial fuel: 50 kg per satellite
+
+Maneuver Frame
+  Calculations in RTN (Radial-Transverse-Normal) frame
+  Converted to ECI via rotation matrix [R̂, T̂, N̂]
+  Prograde/retrograde burns (T-axis) for orbit phasing
+  Max ΔV: 15 m/s per burn,  Cooldown: 600 s between burns
+
+Station-Keeping
+  Each satellite has a nominal orbital slot (initial position)
+  "Nominal" status requires position within 10 km of slot
+  Uptime score degrades when outside box
+
+End-of-Life (EOL)
+  Triggered when fuel < 5% of initial (< 2.5 kg)
+  System auto-schedules retrograde deorbit burns
+  Target: graveyard altitude (~350 km)
+
+Ground Station LOS
+  6 stations: ISTRAC Bengaluru, Svalbard, Goldstone, Punta Arenas,
+              IIT Delhi, McMurdo
+  Elevation angle computed from ECEF coordinates
+  Maneuvers only uplinked when station has geometric LOS
+
+
+================================================================
+  TROUBLESHOOTING
+================================================================
+
+"Cannot reach backend" in browser
+  → python main.py is not running. Start it first.
+  → Check terminal for Python errors.
+
+ModuleNotFoundError when starting
+  → You're not in the right folder (must be where main.py is)
+  → Dependencies not installed — run Step 1 again
+
+Port 8000 already in use
+  → lsof -i :8000   then kill the process shown
+  → Or change port in main.py to 8001 and visit localhost:8001
+
+Globe loads but shows "Connecting..."
+  → Backend isn't responding. Open browser DevTools (F12),
+    go to Console tab, look for red network errors.
+
+Satellites don't appear
+  → Watch the browser console for 404 or connection errors
+  → Make sure you opened http://localhost:8000 (not file://)
+
+pip fails with "externally managed environment"
+  → Add --break-system-packages to the pip command, OR
+  → Use the venv approach described in Step 1
+
+
+================================================================
+  SUBMISSION CHECKLIST
+================================================================
+
+Before submitting to the hackathon:
+
+[ ] All API endpoints tested with curl
+[ ] python main.py runs cleanly with no import errors
+[ ] Globe visible and satellites moving in browser
+[ ] Drag-and-drop satellite repositioning working
+[ ] Add Satellite / Add Debris modal working
+[ ] Collision alerts appearing in log
+[ ] SAT_04 EOL (low fuel) shows purple badge
+
+
